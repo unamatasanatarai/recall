@@ -35,32 +35,45 @@ final class DisplayStreamSource: CaptureSource {
             properties: DisplayStreamSource.streamProperties(frameRate: configuration.frameRate) as CFDictionary,
             queue: queue
         ) { [weak self] status, displayTime, frameSurface, _ in
-            guard let self = self, !self.isStopping else { return }
-            switch status {
-            case .frameComplete:
-                guard let surface = frameSurface,
-                      let pixelBuffer = DisplayStreamSource.retainedPixelBuffer(for: surface) else { return }
-                eventHandler(.frame(pixelBuffer, CMClockMakeHostTimeFromSystemUnits(displayTime)))
-            case .frameIdle:
-                eventHandler(.idle)
-            case .stopped:
-                stopHandler(CaptureError(message: "The display stream stopped (the display was reconfigured or disconnected)."))
-            default:
-                break
-            }
+            // Frames still queued when the stream stops are dropped.
+            guard self?.isStopping == false else { return }
+            DisplayStreamSource.handle(status: status, displayTime: displayTime, frameSurface: frameSurface, eventHandler: eventHandler, stopHandler: stopHandler)
         }
 
-        guard let stream = stream else {
-            completion(CaptureError(message: "Failed to create the display stream."))
-            return
+        let failure = DisplayStreamSource.startFailure(stream?.start())
+        if failure == nil {
+            self.stream = stream
         }
-        let err = stream.start()
-        guard err == .success else {
-            completion(CaptureError(message: "Display stream start failed: \(err.rawValue)"))
-            return
+        completion(failure)
+    }
+
+    /// Why the display stream did not start: `result` is nil when it could not be created.
+    static func startFailure(_ result: CGError?) -> CaptureError? {
+        guard let result = result else {
+            return CaptureError(message: "Failed to create the display stream.")
         }
-        self.stream = stream
-        completion(nil)
+        return result == .success ? nil : CaptureError(message: "Display stream start failed: \(result.rawValue)")
+    }
+
+    static func handle(
+        status: CGDisplayStreamFrameStatus,
+        displayTime: UInt64,
+        frameSurface: IOSurfaceRef?,
+        eventHandler: (CaptureEvent) -> Void,
+        stopHandler: (Error) -> Void
+    ) {
+        switch status {
+        case .frameComplete:
+            guard let surface = frameSurface,
+                  let pixelBuffer = DisplayStreamSource.retainedPixelBuffer(for: surface) else { return }
+            eventHandler(.frame(pixelBuffer, CMClockMakeHostTimeFromSystemUnits(displayTime)))
+        case .frameIdle:
+            eventHandler(.idle)
+        case .stopped:
+            stopHandler(CaptureError(message: "The display stream stopped (the display was reconfigured or disconnected)."))
+        default:
+            break
+        }
     }
 
     func stop(completion: @escaping () -> Void) {

@@ -116,6 +116,17 @@ struct SettingsWindowControllerTests {
         controller.resetQuitPrompt()
     }
 
+    static func testKeyMonitorIgnoresCmdQWhileHidden() throws {
+        let controller = SettingsWindowController.shared
+        controller.resetQuitPrompt()
+        guard let press = commandQ() else {
+            throw TestFailure(description: "Could not create a key event")
+        }
+        try check(!controller.isWindowVisible, "Tests never show the Settings window")
+        try check(controller.monitoredKeyDown(press) === press, "Cmd+Q must reach the main menu while Settings is hidden")
+        try check(!controller.isQuitPromptVisible, "No quit prompt without the Settings window")
+    }
+
     static func testCloseWindowCleansUpPrompt() throws {
         let controller = SettingsWindowController.shared
         controller.handleCmdQ()

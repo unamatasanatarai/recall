@@ -99,12 +99,20 @@ enum LegacyStorageMigration {
         guard legacyChunks.standardizedFileURL != chunksDirectory.standardizedFileURL,
               fileSystem.fileExists(atPath: legacyBase.path) else { return 0 }
 
+        let moved = moveChunks(from: legacyChunks, to: chunksDirectory, fileSystem: fileSystem)
+        removeLeftovers(of: legacyChunks, besides: chunksDirectory, fileSystem: fileSystem)
+        if moved > 0 {
+            Log.storage.notice("Migrated \(moved) chunks from \(legacyChunks.path, privacy: .private)")
+        }
+        return moved
+    }
+
+    private static func moveChunks(from legacyChunks: URL, to chunksDirectory: URL, fileSystem: FileSystemProvider) -> Int {
         var moved = 0
         let files = (try? fileSystem.contentsOfDirectory(at: legacyChunks, includingPropertiesForKeys: nil, options: [])) ?? []
         for file in files {
-            let size = ((try? fileSystem.attributesOfItem(atPath: file.path))?[.size] as? Int64) ?? 0
             let destination = chunksDirectory.appendingPathComponent(file.lastPathComponent)
-            if ChunkNaming.isChunk(file), size > 0, !fileSystem.fileExists(atPath: destination.path),
+            if ChunkNaming.isChunk(file), fileSize(file, fileSystem: fileSystem) > 0, !fileSystem.fileExists(atPath: destination.path),
                (try? fileSystem.moveItem(at: file, to: destination)) != nil {
                 moved += 1
             } else {
@@ -112,7 +120,15 @@ enum LegacyStorageMigration {
                 try? fileSystem.removeItem(at: file)
             }
         }
+        return moved
+    }
 
+    private static func fileSize(_ file: URL, fileSystem: FileSystemProvider) -> Int64 {
+        return ((try? fileSystem.attributesOfItem(atPath: file.path))?[.size] as? Int64) ?? 0
+    }
+
+    private static func removeLeftovers(of legacyChunks: URL, besides chunksDirectory: URL, fileSystem: FileSystemProvider) {
+        let legacyBase = legacyChunks.deletingLastPathComponent()
         var leftovers = [legacyChunks]
         try? fileSystem.removeItem(at: legacyBase.appendingPathComponent("recall_debug.log"))
         // The 1.0 location shares its base with the current one, whose lock file is in use.
@@ -125,11 +141,6 @@ enum LegacyStorageMigration {
                 try? fileSystem.removeItem(at: directory)
             }
         }
-
-        if moved > 0 {
-            Log.storage.notice("Migrated \(moved) chunks from \(legacyChunks.path, privacy: .private)")
-        }
-        return moved
     }
 }
 

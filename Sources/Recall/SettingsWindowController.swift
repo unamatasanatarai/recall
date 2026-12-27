@@ -98,11 +98,17 @@ final class SettingsWindowController: NSObject, ObservableObject, NSWindowDelega
         return nil
     }
 
+    /// The local key monitor's result: only the visible Settings window handles Cmd+Q.
+    func monitoredKeyDown(_ event: NSEvent) -> NSEvent? {
+        guard isWindowVisible else { return event }
+        return handleKeyDown(event)
+    }
+
     func startMonitoringKeyEvents() {
         guard keyEventMonitor == nil else { return }
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self = self, self.isWindowVisible else { return event }
-            return self.handleKeyDown(event)
+            guard let self = self else { return event }
+            return self.monitoredKeyDown(event)
         }
     }
 

@@ -178,18 +178,13 @@ final class ChunkWriter {
     /// thread with nil when there was nothing to keep.
     func finish(at endTime: CMTime, completion: @escaping (Result<FinishedChunk?, Error>) -> Void) {
         guard writer.status == .writing, let last = lastFrame, let lastTime = lastAppendedTime else {
+            let result = abandonedResult()
             cancel()
-            completion(writer.status == .failed ? .failure(writer.error ?? ChunkWriterError(message: failureDescription)) : .success(nil))
+            completion(result)
             return
         }
 
-        let frameDuration = CMTime(value: 1, timescale: settings.frameRate)
-        let holdTime = CMTimeSubtract(endTime, frameDuration)
-        if CMTimeCompare(holdTime, lastTime) > 0, waitUntilReadyForMoreMediaData(),
-           adaptor.append(last.buffer, withPresentationTime: holdTime) {
-            lastAppendedTime = holdTime
-        }
-        let sessionEnd = CMTimeMaximum(endTime, CMTimeAdd(lastAppendedTime ?? lastTime, frameDuration))
+        let sessionEnd = holdLastFrame(last.buffer, from: lastTime, until: endTime)
         writer.endSession(atSourceTime: sessionEnd)
         input.markAsFinished()
         lastFrame = nil
@@ -215,6 +210,24 @@ final class ChunkWriter {
                 completion(.failure(error))
             }
         }
+    }
+
+    /// What `finish` reports when there is no chunk to finish: the writer's error, or nil.
+    private func abandonedResult() -> Result<FinishedChunk?, Error> {
+        guard writer.status == .failed else { return .success(nil) }
+        return .failure(writer.error ?? ChunkWriterError(message: failureDescription))
+    }
+
+    /// Appends the last frame again just before `endTime` and returns where the session ends.
+    private func holdLastFrame(_ buffer: CVPixelBuffer, from lastTime: CMTime, until endTime: CMTime) -> CMTime {
+        let frameDuration = CMTime(value: 1, timescale: settings.frameRate)
+        let holdTime = CMTimeSubtract(endTime, frameDuration)
+        if CMTimeCompare(holdTime, lastTime) > 0, waitUntilReadyForMoreMediaData(),
+           adaptor.append(buffer, withPresentationTime: holdTime) {
+            lastAppendedTime = holdTime
+            return CMTimeMaximum(endTime, CMTimeAdd(holdTime, frameDuration))
+        }
+        return CMTimeMaximum(endTime, CMTimeAdd(lastTime, frameDuration))
     }
 
     /// The hold frame decides whether the chunk covers its full span, so it is worth a short wait

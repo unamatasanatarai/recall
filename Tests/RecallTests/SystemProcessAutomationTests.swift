@@ -156,6 +156,36 @@ struct SystemProcessAutomationTests {
         try check(reacquired != nil, "The lock should be free once released")
     }
 
+    static func testLaunchStopsWhenAnotherInstanceHoldsTheLock() throws {
+        func delegate(lockURL: URL?) -> AppDelegate {
+            let recorder = MockScreenCapture()
+            let store = MockChunkStore()
+            return AppDelegate(instanceLockURL: lockURL, dependencies: AppDelegate.Dependencies(
+                recorder: recorder,
+                chunkStore: store,
+                settings: SettingsManager(defaults: UserDefaults(suiteName: "RecallTests-\(UUID().uuidString)")!),
+                menuBar: MenuBarManager(recorder: recorder, chunkStore: store, alertPresenter: MockAlertPresenter(), notifier: MockUserNotifier()),
+                handlesTerminationSignal: false,
+                terminationTimeout: 5,
+                terminationReplier: { _ in }
+            ))
+        }
+
+        try check(delegate(lockURL: nil).acquireInstanceLock(), "Without a lock file Recall always runs")
+
+        let url = TestSandbox.makeDirectory("lock").appendingPathComponent("nested/.instance.lock")
+        let first = delegate(lockURL: url)
+        try check(first.acquireInstanceLock(), "The first instance takes the lock (creating its directory)")
+        try withExtendedLifetime(first) {
+            try check(!delegate(lockURL: url).acquireInstanceLock(), "A second instance must stop")
+        }
+
+        // A lock file that cannot be opened (its parent is a regular file) does not stop Recall.
+        let blocker = TestSandbox.makeDirectory("lock").appendingPathComponent("file")
+        try Data().write(to: blocker)
+        try check(delegate(lockURL: blocker.appendingPathComponent(".instance.lock")).acquireInstanceLock(), "An unavailable lock must not stop Recall")
+    }
+
     // MARK: - Login Item
 
     static func testLaunchAgentLoginItem() throws {

@@ -303,77 +303,83 @@ final class MenuBarManager: NSObject {
 
     @discardableResult
     func handleMouseEvent(type: NSEvent.EventType, mouseLocation: NSPoint, buttonFrame: NSRect) -> Bool {
-        if type == .rightMouseDown {
-            if buttonFrame.contains(mouseLocation) {
-                self.showContextMenu()
-                return true // Intercepted
-            }
+        switch type {
+        case .rightMouseDown:
+            return handleRightMouseDown(at: mouseLocation, buttonFrame: buttonFrame)
+        case .leftMouseDown:
+            return handleLeftMouseDown(at: mouseLocation, buttonFrame: buttonFrame)
+        case .leftMouseDragged:
+            return handleMouseDragged(to: mouseLocation)
+        case .leftMouseUp:
+            return handleLeftMouseUp()
+        default:
             return false
         }
+    }
 
-        if type == .leftMouseDown {
-            if buttonFrame.contains(mouseLocation) {
-                self.isDragging = true
-                self.isHUDVisible = false
-                self.dragStartLocation = NSPoint(x: buttonFrame.midX, y: buttonFrame.minY)
-                self.dragScreen = NSScreen.screens.first { $0.frame.contains(mouseLocation) } ?? NSScreen.main
-                // The clip ends when the gesture starts, so the drag itself is never in it.
-                self.dragEndDate = Date()
-                self.selectedOffsetSeconds = 0
-                return true // Intercepted
-            }
+    private func handleRightMouseDown(at mouseLocation: NSPoint, buttonFrame: NSRect) -> Bool {
+        guard buttonFrame.contains(mouseLocation) else { return false }
+        showContextMenu()
+        return true // Intercepted
+    }
+
+    private func handleLeftMouseDown(at mouseLocation: NSPoint, buttonFrame: NSRect) -> Bool {
+        guard buttonFrame.contains(mouseLocation) else { return false }
+        isDragging = true
+        isHUDVisible = false
+        dragStartLocation = NSPoint(x: buttonFrame.midX, y: buttonFrame.minY)
+        dragScreen = NSScreen.screens.first { $0.frame.contains(mouseLocation) } ?? NSScreen.main
+        // The clip ends when the gesture starts, so the drag itself is never in it.
+        dragEndDate = Date()
+        selectedOffsetSeconds = 0
+        return true // Intercepted
+    }
+
+    private func handleMouseDragged(to mouseLocation: NSPoint) -> Bool {
+        guard isDragging else { return false }
+        let dy = dragStartLocation.y - mouseLocation.y
+        guard dy > 0 else {
+            selectedOffsetSeconds = 0
+            isHUDVisible = false
+            OverlayHUDWindow.shared.hideHUD()
+            return true
         }
 
-        if self.isDragging {
-            if type == .leftMouseDragged {
-                let dy = self.dragStartLocation.y - mouseLocation.y
-                if dy > 0 {
-                    let config = ConfigManager.shared
-                    let screenHeight = self.dragScreen?.visibleFrame.height ?? config.defaultFallbackScreenHeight
-                    let maxDragDistance = max(config.minDragDistance, screenHeight * config.screenHeightDragRatio)
-                    let clampedDy = min(maxDragDistance, dy)
-                    let progress = clampedDy / maxDragDistance
+        let config = ConfigManager.shared
+        let screenHeight = dragScreen?.visibleFrame.height ?? config.defaultFallbackScreenHeight
+        let maxDragDistance = max(config.minDragDistance, screenHeight * config.screenHeightDragRatio)
+        let clampedDy = min(maxDragDistance, dy)
+        let progress = clampedDy / maxDragDistance
 
-                    let available = self.chunkStore.totalRecordedDuration + self.recorder.unsavedDuration
-                    let finalSeconds = MenuBarManager.snappedOffset(progress: progress, available: available)
-                    self.selectedOffsetSeconds = finalSeconds
+        let available = chunkStore.totalRecordedDuration + recorder.unsavedDuration
+        let finalSeconds = MenuBarManager.snappedOffset(progress: progress, available: available)
+        selectedOffsetSeconds = finalSeconds
 
-                    let clampedY = self.dragStartLocation.y - clampedDy
-                    let clampedMouseLocation = NSPoint(x: mouseLocation.x, y: clampedY)
+        OverlayHUDWindow.shared.show(
+            at: NSPoint(x: mouseLocation.x, y: dragStartLocation.y - clampedDy),
+            startLocation: dragStartLocation,
+            offsetSeconds: finalSeconds,
+            startDate: footageStartDate(offset: finalSeconds, endDate: dragEndDate),
+            screen: dragScreen
+        )
+        isHUDVisible = true
+        return true
+    }
 
-                    OverlayHUDWindow.shared.show(
-                        at: clampedMouseLocation,
-                        startLocation: self.dragStartLocation,
-                        offsetSeconds: finalSeconds,
-                        startDate: self.footageStartDate(offset: finalSeconds, endDate: self.dragEndDate),
-                        screen: self.dragScreen
-                    )
-                    self.isHUDVisible = true
-                } else {
-                    self.selectedOffsetSeconds = 0
-                    self.isHUDVisible = false
-                    OverlayHUDWindow.shared.hideHUD()
-                }
-                return true
-            }
+    private func handleLeftMouseUp() -> Bool {
+        guard isDragging else { return false }
+        isDragging = false
+        OverlayHUDWindow.shared.hideHUD()
 
-            if type == .leftMouseUp {
-                self.isDragging = false
-                OverlayHUDWindow.shared.hideHUD()
-
-                let offset = self.selectedOffsetSeconds
-                if offset >= ConfigManager.shared.minExportOffsetSeconds {
-                    Log.export.info("Drag released; exporting \(offset)s")
-                    self.triggerExport(offsetSeconds: offset, endDate: self.dragEndDate)
-                } else if self.isHUDVisible {
-                    notifier.inform(title: "Nothing to export yet", message: "Recall has not recorded anything yet. Try again in a few seconds.")
-                }
-                self.isHUDVisible = false
-                return true
-            }
+        let offset = selectedOffsetSeconds
+        if offset >= ConfigManager.shared.minExportOffsetSeconds {
+            Log.export.info("Drag released; exporting \(offset)s")
+            triggerExport(offsetSeconds: offset, endDate: dragEndDate)
+        } else if isHUDVisible {
+            notifier.inform(title: "Nothing to export yet", message: "Recall has not recorded anything yet. Try again in a few seconds.")
         }
-
-        return false
+        isHUDVisible = false
+        return true
     }
 
     /// Where `offset` seconds of footage ending at `endDate` begin on the wall clock. The chunk in
@@ -394,13 +400,15 @@ final class MenuBarManager: NSObject {
 
         NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown]) { [weak self] event in
             guard let self = self else { return event }
-
-            let mouseLocation = NSEvent.mouseLocation
-            let buttonFrame = button.window?.convertToScreen(button.frame) ?? .zero
-
-            let intercepted = self.handleMouseEvent(type: event.type, mouseLocation: mouseLocation, buttonFrame: buttonFrame)
-            return intercepted ? nil : event
+            return self.monitoredMouseEvent(event, button: button)
         }
+    }
+
+    /// The local event monitor's result: nil when the status bar button handled `event`.
+    func monitoredMouseEvent(_ event: NSEvent, button: NSView, mouseLocation: NSPoint = NSEvent.mouseLocation) -> NSEvent? {
+        let buttonFrame = button.window?.convertToScreen(button.frame) ?? .zero
+        let intercepted = handleMouseEvent(type: event.type, mouseLocation: mouseLocation, buttonFrame: buttonFrame)
+        return intercepted ? nil : event
     }
 
     // MARK: - Menu

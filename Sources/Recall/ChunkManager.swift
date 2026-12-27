@@ -108,45 +108,46 @@ final class ChunkManager: ChunkStore, @unchecked Sendable {
             }
 
             let manifest = self.readManifest()
-            var loaded: [ChunkFile] = []
             var validatedCount = 0
-            for file in files {
-                if ChunkNaming.isPartial(file) {
-                    if let recovered = self.recoverPartialChunk(file) {
-                        loaded.append(recovered)
-                    }
-                    continue
-                }
-                guard ChunkNaming.isChunk(file) else { continue }
-
-                let attrs = (try? self.fileSystem.attributesOfItem(atPath: file.path)) ?? [:]
-                let size = (attrs[.size] as? Int64) ?? 0
-                if size == 0 {
-                    try? self.fileSystem.removeItem(at: file)
-                    continue
-                }
-
-                if let entry = manifest[file.lastPathComponent], entry.size == size {
-                    loaded.append(ChunkFile(url: file, startTime: entry.start, duration: entry.duration, sizeBytes: size))
-                    continue
-                }
-
-                // Not indexed yet (written by an earlier release, or just before a crash).
-                let meta = self.metadataProvider.durationAndIsValid(for: file)
-                guard meta.isValid else {
-                    Log.storage.notice("Removing corrupt chunk \(file.lastPathComponent, privacy: .public)")
-                    try? self.fileSystem.removeItem(at: file)
-                    continue
-                }
-                validatedCount += 1
-                let startTime = ChunkNaming.startDate(from: file) ?? (attrs[.creationDate] as? Date) ?? Date()
-                loaded.append(ChunkFile(url: file, startTime: startTime, duration: meta.duration, sizeBytes: size))
+            let loaded = files.compactMap { file in
+                ChunkNaming.isPartial(file) ? self.recoverPartialChunk(file) : self.indexChunk(file, manifest: manifest, validatedCount: &validatedCount)
             }
 
             Log.storage.notice("Indexed \(loaded.count) chunks (\(validatedCount) validated from disk)")
             self.replaceChunks(loaded.sorted(by: { $0.startTime < $1.startTime }))
             self.enforceLimitsOnQueue()
         }
+    }
+
+    /// A finished chunk found on disk, or nil when `file` is not one (empty chunks are deleted).
+    private func indexChunk(_ file: URL, manifest: [String: ChunkManifest.Entry], validatedCount: inout Int) -> ChunkFile? {
+        guard ChunkNaming.isChunk(file) else { return nil }
+
+        let attrs = (try? fileSystem.attributesOfItem(atPath: file.path)) ?? [:]
+        let size = (attrs[.size] as? Int64) ?? 0
+        guard size > 0 else {
+            try? fileSystem.removeItem(at: file)
+            return nil
+        }
+
+        if let entry = manifest[file.lastPathComponent], entry.size == size {
+            return ChunkFile(url: file, startTime: entry.start, duration: entry.duration, sizeBytes: size)
+        }
+        // Not indexed yet (written by an earlier release, or just before a crash).
+        return validatedChunk(file, attributes: attrs, size: size, validatedCount: &validatedCount)
+    }
+
+    /// Reads an unindexed chunk with AVFoundation; corrupt ones are deleted.
+    private func validatedChunk(_ file: URL, attributes: [FileAttributeKey: Any], size: Int64, validatedCount: inout Int) -> ChunkFile? {
+        let meta = metadataProvider.durationAndIsValid(for: file)
+        guard meta.isValid else {
+            Log.storage.notice("Removing corrupt chunk \(file.lastPathComponent, privacy: .public)")
+            try? fileSystem.removeItem(at: file)
+            return nil
+        }
+        validatedCount += 1
+        let startTime = ChunkNaming.startDate(from: file) ?? (attributes[.creationDate] as? Date) ?? Date()
+        return ChunkFile(url: file, startTime: startTime, duration: meta.duration, sizeBytes: size)
     }
 
     /// A `.partial` chunk left behind by a crash. Fragmented writing keeps everything up to the

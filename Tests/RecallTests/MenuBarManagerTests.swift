@@ -45,6 +45,30 @@ struct MenuBarManagerTests {
         try check(waitUntil { manager.statusButton?.toolTip == "Recall: Not recording. Recording failed: disk full" }, "Tooltip should explain the failure, got \(String(describing: manager.statusButton?.toolTip))")
     }
 
+    static func testEventMonitorInterceptsOnlyButtonClicks() throws {
+        let notifier = MockUserNotifier()
+        let manager = makeManager(notifier: notifier)
+        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+            guard let event = NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else {
+                throw TestFailure(description: "Could not create a \(type) event")
+            }
+            return event
+        }
+
+        // Never ordered in, so nothing appears on screen.
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 40, height: 22), styleMask: .borderless, backing: .buffered, defer: true)
+        let button = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 22))
+        window.contentView?.addSubview(button)
+        let inside = NSPoint(x: 110, y: 110)
+
+        let down = try mouse(.leftMouseDown)
+        try check(manager.monitoredMouseEvent(down, button: button, mouseLocation: NSPoint(x: 5, y: 5)) === down, "Clicks elsewhere must pass through")
+        try check(manager.monitoredMouseEvent(down, button: NSView(), mouseLocation: inside) === down, "A button outside any window has no frame to hit")
+        try check(manager.monitoredMouseEvent(down, button: button, mouseLocation: inside) == nil, "A click on the button starts the drag")
+        try check(manager.monitoredMouseEvent(try mouse(.leftMouseUp), button: button, mouseLocation: inside) == nil, "Releasing ends the drag")
+        try check(notifier.informed.isEmpty, "A click without a drag exports nothing and says nothing")
+    }
+
     static func testSnappedOffsetUsesFineStepsForRecentHistory() throws {
         try check(MenuBarManager.snappedOffset(progress: 0.01, available: 600) == 10, "The first step should be 10 s")
         try check(MenuBarManager.snappedOffset(progress: 1.0, available: 600) == 600, "The end of the drag should select everything")

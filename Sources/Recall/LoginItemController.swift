@@ -26,17 +26,14 @@ struct LoginItemController: LoginItemControlling {
     }
 
     func setEnabled(_ enabled: Bool) throws {
-        guard enabled else {
-            if usesServiceManagement, #available(macOS 13.0, *) {
-                try? SMAppService.mainApp.unregister()
-            }
-            // Also removes a LaunchAgent written before an upgrade to macOS 13.
-            if fileSystem.fileExists(atPath: launchAgentURL.path) {
-                try fileSystem.removeItem(at: launchAgentURL)
-            }
-            return
+        if enabled {
+            try enable()
+        } else {
+            try disable()
         }
+    }
 
+    private func enable() throws {
         if usesServiceManagement, #available(macOS 13.0, *) {
             do {
                 try SMAppService.mainApp.register()
@@ -46,6 +43,16 @@ struct LoginItemController: LoginItemControlling {
             }
         }
         try writeLaunchAgent()
+    }
+
+    private func disable() throws {
+        if usesServiceManagement, #available(macOS 13.0, *) {
+            try? SMAppService.mainApp.unregister()
+        }
+        // Also removes a LaunchAgent written before an upgrade to macOS 13.
+        if fileSystem.fileExists(atPath: launchAgentURL.path) {
+            try fileSystem.removeItem(at: launchAgentURL)
+        }
     }
 
     private func writeLaunchAgent() throws {

@@ -75,17 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let lockURL = instanceLockURL {
-            StorageDirectory.prepare(lockURL.deletingLastPathComponent(), fileSystem: FileManager.default)
-            do {
-                instanceLock = try SingleInstanceLock(url: lockURL)
-            } catch SingleInstanceLock.LockError.alreadyHeld {
-                Log.app.notice("Another Recall instance is already running; exiting")
-                NSApp.terminate(nil)
-                return
-            } catch {
-                Log.app.error("Single-instance lock unavailable (\(String(describing: error), privacy: .public)); continuing")
-            }
+        guard acquireInstanceLock() else {
+            NSApp.terminate(nil)
+            return
         }
 
         // Set accessory policy to hide Dock icon
@@ -129,6 +121,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         chunkStore.whenLoaded {
             recorder.startContinuousRecording()
         }
+    }
+
+    /// False when another Recall instance holds the lock. Recall still runs when the lock
+    /// itself is unavailable.
+    func acquireInstanceLock() -> Bool {
+        guard let lockURL = instanceLockURL else { return true }
+        StorageDirectory.prepare(lockURL.deletingLastPathComponent(), fileSystem: FileManager.default)
+        do {
+            instanceLock = try SingleInstanceLock(url: lockURL)
+        } catch SingleInstanceLock.LockError.alreadyHeld {
+            Log.app.notice("Another Recall instance is already running; exiting")
+            return false
+        } catch {
+            Log.app.error("Single-instance lock unavailable (\(String(describing: error), privacy: .public)); continuing")
+        }
+        return true
     }
 
     /// Finalizes the chunk in progress before quitting; otherwise the newest footage is lost.
