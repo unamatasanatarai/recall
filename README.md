@@ -10,7 +10,7 @@ Recall is a lightweight macOS menu bar application that records your display con
 
 <p align="center">
   <img src="https://img.shields.io/badge/Swift-5.7-orange.svg" alt="Swift 5.7" />
-  <img src="https://img.shields.io/badge/macOS-12.3%2B-blue.svg" alt="macOS 12.3+" />
+  <img src="https://img.shields.io/badge/macOS-12.7.6%2B-blue.svg" alt="macOS 12.7.6+" />
   <img src="https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-lightgrey.svg" alt="Universal binary" />
   <img src="https://img.shields.io/badge/framework-ScreenCaptureKit-purple.svg" alt="ScreenCaptureKit" />
   <img src="https://img.shields.io/badge/framework-SwiftUI-blue.svg" alt="SwiftUI" />
@@ -96,7 +96,7 @@ Download the latest styled `.dmg` installer disk image directly from [GitHub Rel
 
 ### Prerequisites (For Building From Source)
 
-* macOS 12.3 or later
+* macOS 12.7.6 or later
 * Xcode Command Line Tools (`swiftc`, `codesign`)
 
 ### Building & Running

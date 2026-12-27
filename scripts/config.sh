@@ -6,7 +6,7 @@
 
 export APP_NAME="${APP_NAME:-Recall}"
 export BUNDLE_ID="${BUNDLE_ID:-com.recall.app}"
-export MIN_MACOS_VERSION="${MIN_MACOS_VERSION:-12.3}"
+export MIN_MACOS_VERSION="${MIN_MACOS_VERSION:-12.7.6}"
 export COPYRIGHT="${COPYRIGHT:-Copyright © $(date +%Y). All rights reserved.}"
 export LS_UI_ELEMENT="${LS_UI_ELEMENT:-true}" # Set to "true" for menu-bar-only / agent apps
 

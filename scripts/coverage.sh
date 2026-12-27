@@ -16,7 +16,7 @@ swiftc \
     -profile-generate \
     -profile-coverage-mapping \
     -sdk "${SDK_PATH}" \
-    -target "$(uname -m)-apple-macos12.3" \
+    -target "$(uname -m)-apple-macos12.7.6" \
     -framework ScreenCaptureKit \
     -framework AVFoundation \
     -framework SwiftUI \

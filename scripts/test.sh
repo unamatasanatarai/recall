@@ -23,7 +23,7 @@ fi
 swiftc \
     -DTEST_RUNNER \
     -sdk "${SDK_PATH}" \
-    -target "$(uname -m)-apple-macos12.3" \
+    -target "$(uname -m)-apple-macos12.7.6" \
     ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
     -framework ScreenCaptureKit \
     -framework AVFoundation \

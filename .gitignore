@@ -4,3 +4,12 @@ build/
 *.log
 *.profraw
 *.profdata
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+.fseventsd
+.build/
+.swiftpm/
+xcuserdata/

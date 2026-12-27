@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "Recall",
     platforms: [
-        .macOS("12.3")
+        .macOS("12.7.6")
     ],
     products: [
         .executable(name: "Recall", targets: ["Recall"])

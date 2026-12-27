@@ -50,7 +50,7 @@ if [ "${NEEDS_BUILD}" = true ]; then
             -O \
             -wmo \
             -sdk "${SDK_PATH}" \
-            -target "${ARCH}-apple-macos12.3" \
+            -target "${ARCH}-apple-macos12.7.6" \
             -parse-as-library \
             -framework ScreenCaptureKit \
             -framework AVFoundation \
@@ -91,7 +91,7 @@ if [ "${NEEDS_BUILD}" = true ]; then
     <key>CFBundleVersion</key>
     <string>${VERSION}</string>
     <key>LSMinimumSystemVersion</key>
-    <string>12.3</string>
+    <string>12.7.6</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
