@@ -60,9 +60,41 @@ struct ConfigManager {
     }
 
     var defaultExportsDirectory: URL {
-        let moviesDir = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies")
-        return moviesDir.appendingPathComponent("Recall-exports")
+        return ConfigManager.videosDirectory(
+            environment: ProcessInfo.processInfo.environment,
+            home: FileManager.default.homeDirectoryForCurrentUser
+        ).appendingPathComponent("Recall-exports")
+    }
+
+    /// The user's videos directory per the XDG user-dirs spec: `$XDG_VIDEOS_DIR`, then
+    /// `XDG_VIDEOS_DIR` in `$XDG_CONFIG_HOME/user-dirs.dirs` (default `~/.config`), then the
+    /// macOS Movies folder. Values may start with `$HOME`; anything not absolute is ignored.
+    static func videosDirectory(environment: [String: String], home: URL) -> URL {
+        func absolute(_ raw: String?) -> URL? {
+            guard var value = raw?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return nil }
+            if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") {
+                value = String(value.dropFirst().dropLast())
+            }
+            if value == "$HOME" || value.hasPrefix("$HOME/") {
+                value = home.path + value.dropFirst("$HOME".count)
+            }
+            guard value.hasPrefix("/") else { return nil }
+            return URL(fileURLWithPath: value, isDirectory: true)
+        }
+
+        if let dir = absolute(environment["XDG_VIDEOS_DIR"]) {
+            return dir
+        }
+        let configHome = absolute(environment["XDG_CONFIG_HOME"]) ?? home.appendingPathComponent(".config")
+        if let contents = try? String(contentsOf: configHome.appendingPathComponent("user-dirs.dirs"), encoding: .utf8) {
+            for line in contents.split(whereSeparator: \.isNewline) where line.hasPrefix("XDG_VIDEOS_DIR=") {
+                if let dir = absolute(String(line.dropFirst("XDG_VIDEOS_DIR=".count))) {
+                    return dir
+                }
+            }
+        }
+        return FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
+            ?? home.appendingPathComponent("Movies")
     }
 
     /// `RECALL_CACHE_DIR` redirects all recording storage; tests and smoke runs use it

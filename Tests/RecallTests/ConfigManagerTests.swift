@@ -31,7 +31,47 @@ struct ConfigManagerTests {
     }
 
     static func testDefaultExportsLocation() throws {
-        try check(ConfigManager.shared.defaultExportsDirectory.path.hasSuffix("Movies/Recall-exports"), "Exports URL path mismatch: \(ConfigManager.shared.defaultExportsDirectory.path)")
+        let expected = ConfigManager.videosDirectory(
+            environment: ProcessInfo.processInfo.environment,
+            home: FileManager.default.homeDirectoryForCurrentUser
+        ).appendingPathComponent("Recall-exports")
+        try check(ConfigManager.shared.defaultExportsDirectory.path == expected.path, "Exports URL path mismatch: \(ConfigManager.shared.defaultExportsDirectory.path)")
+    }
+
+    static func testVideosDirectoryFallsBackToMovies() throws {
+        let home = TestSandbox.makeDirectory("xdg_home_empty")
+        let dir = ConfigManager.videosDirectory(environment: [:], home: home)
+        try check(dir.lastPathComponent == "Movies", "Expected the macOS Movies folder, got \(dir.path)")
+    }
+
+    static func testVideosDirectoryHonorsEnvironment() throws {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        let direct = ConfigManager.videosDirectory(environment: ["XDG_VIDEOS_DIR": "/Volumes/Media/Videos"], home: home)
+        try check(direct.path == "/Volumes/Media/Videos", "XDG_VIDEOS_DIR should win, got \(direct.path)")
+        let expanded = ConfigManager.videosDirectory(environment: ["XDG_VIDEOS_DIR": "$HOME/Clips"], home: home)
+        try check(expanded.path == "/Users/someone/Clips", "$HOME should expand, got \(expanded.path)")
+        let relative = ConfigManager.videosDirectory(environment: ["XDG_VIDEOS_DIR": "Clips"], home: home)
+        try check(relative.lastPathComponent == "Movies", "A relative path must be ignored, got \(relative.path)")
+    }
+
+    static func testVideosDirectoryReadsUserDirsFile() throws {
+        let home = TestSandbox.makeDirectory("xdg_home")
+        let configHome = TestSandbox.makeDirectory("xdg_config")
+        try """
+        # written by xdg-user-dirs-update
+        XDG_DESKTOP_DIR="$HOME/Desktop"
+        XDG_VIDEOS_DIR="$HOME/Videos"
+        """.write(to: configHome.appendingPathComponent("user-dirs.dirs"), atomically: true, encoding: .utf8)
+
+        let dir = ConfigManager.videosDirectory(environment: ["XDG_CONFIG_HOME": configHome.path], home: home)
+        try check(dir.path == home.appendingPathComponent("Videos").path, "Expected user-dirs.dirs entry, got \(dir.path)")
+
+        // Without XDG_CONFIG_HOME the file is looked up in ~/.config.
+        let dotConfig = home.appendingPathComponent(".config")
+        try FileManager.default.createDirectory(at: dotConfig, withIntermediateDirectories: true)
+        try "XDG_VIDEOS_DIR=\"/srv/videos\"\n".write(to: dotConfig.appendingPathComponent("user-dirs.dirs"), atomically: true, encoding: .utf8)
+        let fallback = ConfigManager.videosDirectory(environment: [:], home: home)
+        try check(fallback.path == "/srv/videos", "Expected ~/.config/user-dirs.dirs entry, got \(fallback.path)")
     }
 
     static func testSettingsManagerIntegrationWithConfig() throws {

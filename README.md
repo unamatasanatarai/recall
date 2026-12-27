@@ -190,7 +190,7 @@ make revoke
 Settings can be customized via the Preferences window (`Cmd + ,` or right-click menu bar icon):
 
 * **Closing / Quitting from Preferences:** Double `Cmd + Q` (`⌘Q`) allows closing and quitting the application with an in-window prompt notification to confirm before exit. Single `Esc` or `Cmd + W` closes the Preferences window.
-* **Export Location:** Output directory for exported clips. *(Default: `~/Movies/Recall-exports`)*
+* **Export Location:** Output directory for exported clips. *(Default: `Recall-exports` inside your XDG videos directory: `$XDG_VIDEOS_DIR`, or `XDG_VIDEOS_DIR` from `${XDG_CONFIG_HOME:-~/.config}/user-dirs.dirs`, falling back to `~/Movies`.)* Changing these only moves the default; a folder you picked in Preferences is kept.
 * **Max Size (MB):** Maximum disk buffer capacity for stored video chunks. *(Default: `1000 MB`, range 50–100,000)*
 * **Max Time (Minutes):** Maximum historical time window retained. *(Default: `60 Minutes`, range 5–10,080)*
 * **Launch Recall at login:** Opens Recall when you log in.
