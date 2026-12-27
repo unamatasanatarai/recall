@@ -91,12 +91,12 @@ enum StorageDirectory {
 // MARK: - Legacy Migration
 
 enum LegacyStorageMigration {
-    /// Moves chunks recorded by earlier releases into `chunksDirectory` and removes the old,
-    /// world-readable cache. Returns the number of chunks moved.
+    /// Moves chunks recorded by earlier releases from `legacyChunks` into `chunksDirectory`, then
+    /// removes what is left of the old location. Returns the number of chunks moved.
     @discardableResult
-    static func migrate(from legacyBase: URL, to chunksDirectory: URL, fileSystem: FileSystemProvider) -> Int {
-        let legacyChunks = legacyBase.appendingPathComponent("chunks")
-        guard legacyBase.standardizedFileURL != chunksDirectory.deletingLastPathComponent().standardizedFileURL,
+    static func migrate(from legacyChunks: URL, to chunksDirectory: URL, fileSystem: FileSystemProvider) -> Int {
+        let legacyBase = legacyChunks.deletingLastPathComponent()
+        guard legacyChunks.standardizedFileURL != chunksDirectory.standardizedFileURL,
               fileSystem.fileExists(atPath: legacyBase.path) else { return 0 }
 
         var moved = 0
@@ -108,19 +108,26 @@ enum LegacyStorageMigration {
                (try? fileSystem.moveItem(at: file, to: destination)) != nil {
                 moved += 1
             } else {
+                // Partial chunks and the old manifest; the manifest is rebuilt from the moved files.
                 try? fileSystem.removeItem(at: file)
             }
         }
 
+        var leftovers = [legacyChunks]
         try? fileSystem.removeItem(at: legacyBase.appendingPathComponent("recall_debug.log"))
-        for directory in [legacyChunks, legacyBase] {
+        // The 1.0 location shares its base with the current one, whose lock file is in use.
+        if legacyBase.standardizedFileURL != chunksDirectory.deletingLastPathComponent().standardizedFileURL {
+            try? fileSystem.removeItem(at: legacyBase.appendingPathComponent(".instance.lock"))
+            leftovers.append(legacyBase)
+        }
+        for directory in leftovers {
             if let remaining = try? fileSystem.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: []), remaining.isEmpty {
                 try? fileSystem.removeItem(at: directory)
             }
         }
 
         if moved > 0 {
-            Log.storage.notice("Migrated \(moved) chunks from the legacy cache directory")
+            Log.storage.notice("Migrated \(moved) chunks from \(legacyChunks.path, privacy: .private)")
         }
         return moved
     }

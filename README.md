@@ -201,7 +201,7 @@ Recall records the main display only. Recording pauses automatically while the s
 
 ### Storage & Logging
 
-* **Recording Chunks:** `~/Library/Caches/com.recall.app/chunks.noindex/` *(readable only by you; excluded from Time Machine and Spotlight)*. Chunks recorded by earlier versions in `~/.cache/recall` are moved here on first launch.
+* **Recording Chunks:** `$XDG_CACHE_HOME/recall/chunks.noindex/`, which is `~/.cache/recall/chunks.noindex/` when `XDG_CACHE_HOME` is not set *(readable only by you; excluded from Time Machine and Spotlight)*. Chunks recorded by earlier versions (`~/Library/Caches/com.recall.app/chunks.noindex` in 1.1, `~/.cache/recall/chunks` in 1.0) are moved here on first launch.
 * **Logs:** Recall uses macOS unified logging. Follow them live with:
 
   ```bash

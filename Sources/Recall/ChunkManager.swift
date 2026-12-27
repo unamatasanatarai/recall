@@ -14,7 +14,7 @@ final class ChunkManager: ChunkStore, @unchecked Sendable {
 
     let chunksDirectory: URL
     private let manifestURL: URL
-    private let legacyCacheDirectory: URL?
+    private let legacyChunkDirectories: [URL]
 
     // Serializes disk work and every mutation. Readers never wait on it; they take `lock`.
     private let queue = DispatchQueue(label: "com.recall.chunkmanager", qos: .userInitiated)
@@ -46,7 +46,7 @@ final class ChunkManager: ChunkStore, @unchecked Sendable {
         metadataProvider: VideoMetadataProvider = DefaultVideoMetadataProvider(),
         exportSessionFactory: @escaping (AVAsset, String) -> AVAssetExportSession? = { AVAssetExportSession(asset: $0, presetName: $1) },
         chunksDirectory: URL? = nil,
-        legacyCacheDirectory: URL? = nil
+        legacyChunkDirectories: [URL]? = nil
     ) {
         self.config = config
         self.fileSystem = fileSystem
@@ -55,10 +55,10 @@ final class ChunkManager: ChunkStore, @unchecked Sendable {
 
         if let overrideDir = chunksDirectory {
             self.chunksDirectory = overrideDir
-            self.legacyCacheDirectory = legacyCacheDirectory
+            self.legacyChunkDirectories = legacyChunkDirectories ?? []
         } else {
             self.chunksDirectory = ConfigManager.shared.defaultChunksDirectory
-            self.legacyCacheDirectory = legacyCacheDirectory ?? ConfigManager.shared.legacyCacheDirectory
+            self.legacyChunkDirectories = legacyChunkDirectories ?? ConfigManager.shared.legacyChunkDirectories
         }
         self.manifestURL = self.chunksDirectory.appendingPathComponent("manifest.json")
 
@@ -98,7 +98,7 @@ final class ChunkManager: ChunkStore, @unchecked Sendable {
     func loadExistingChunks() {
         queue.async {
             StorageDirectory.prepare(self.chunksDirectory, fileSystem: self.fileSystem)
-            if let legacy = self.legacyCacheDirectory {
+            for legacy in self.legacyChunkDirectories {
                 LegacyStorageMigration.migrate(from: legacy, to: self.chunksDirectory, fileSystem: self.fileSystem)
             }
 

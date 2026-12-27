@@ -27,7 +27,15 @@ struct ConfigManagerTests {
         try check(config.cacheDirectoryOverride != nil, "Tests must run with RECALL_CACHE_DIR set")
         try check(config.defaultBaseCacheDirectory == config.cacheDirectoryOverride, "The override must win")
         try check(config.defaultChunksDirectory.lastPathComponent == "chunks.noindex", "Chunks need the .noindex suffix to stay out of Spotlight")
-        try check(config.legacyCacheDirectory == nil, "Legacy migration must be disabled under an override")
+        try check(config.legacyChunkDirectories.isEmpty, "Legacy migration must be disabled under an override")
+    }
+
+    static func testCacheHomeFollowsXDG() throws {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        try check(ConfigManager.xdgCacheHome(environment: [:], home: home).path == "/Users/someone/.cache", "Expected ~/.cache by default")
+        try check(ConfigManager.xdgCacheHome(environment: ["XDG_CACHE_HOME": "/Volumes/Fast/cache"], home: home).path == "/Volumes/Fast/cache", "XDG_CACHE_HOME should win")
+        try check(ConfigManager.xdgCacheHome(environment: ["XDG_CACHE_HOME": "relative/cache"], home: home).path == "/Users/someone/.cache", "A relative XDG_CACHE_HOME must be ignored")
+        try check(ConfigManager.xdgCacheHome(environment: ["XDG_CACHE_HOME": ""], home: home).path == "/Users/someone/.cache", "An empty XDG_CACHE_HOME must be ignored")
     }
 
     static func testDefaultExportsLocation() throws {

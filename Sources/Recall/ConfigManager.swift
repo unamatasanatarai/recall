@@ -72,14 +72,25 @@ struct ConfigManager {
         return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
     }
 
-    /// `~/Library/Caches/<bundle id>`: private to the user and skipped by Time Machine.
+    /// `$XDG_CACHE_HOME/recall`, defaulting to `~/.cache/recall` (XDG Base Directory spec).
+    /// `StorageDirectory.prepare` makes it private to the user and keeps it out of Time Machine.
     var defaultBaseCacheDirectory: URL {
         if let override = cacheDirectoryOverride {
             return override
         }
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches")
-        return caches.appendingPathComponent(bundleIdentifier)
+        return ConfigManager.xdgCacheHome(
+            environment: ProcessInfo.processInfo.environment,
+            home: FileManager.default.homeDirectoryForCurrentUser
+        ).appendingPathComponent("recall")
+    }
+
+    /// `$XDG_CACHE_HOME` if it is set to an absolute path (the spec says to ignore anything
+    /// else), otherwise `~/.cache`.
+    static func xdgCacheHome(environment: [String: String], home: URL) -> URL {
+        if let path = environment["XDG_CACHE_HOME"], path.hasPrefix("/") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return home.appendingPathComponent(".cache")
     }
 
     /// The `.noindex` suffix keeps Spotlight from indexing the recordings.
@@ -91,12 +102,15 @@ struct ConfigManager {
         return defaultBaseCacheDirectory.appendingPathComponent(".instance.lock")
     }
 
-    /// Location used by earlier releases (`~/.cache/recall`); its chunks are migrated on launch.
-    var legacyCacheDirectory: URL? {
-        guard cacheDirectoryOverride == nil else { return nil }
-        if let xdgCache = ProcessInfo.processInfo.environment["XDG_CACHE_HOME"], !xdgCache.isEmpty {
-            return URL(fileURLWithPath: xdgCache).appendingPathComponent("recall")
-        }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/recall")
+    /// Chunk directories used by earlier releases; their chunks are migrated on launch:
+    /// `~/Library/Caches/<bundle id>/chunks.noindex` (1.1) and `<base>/chunks` (1.0).
+    var legacyChunkDirectories: [URL] {
+        guard cacheDirectoryOverride == nil else { return [] }
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches")
+        return [
+            caches.appendingPathComponent(bundleIdentifier).appendingPathComponent("chunks.noindex"),
+            defaultBaseCacheDirectory.appendingPathComponent("chunks")
+        ]
     }
 }

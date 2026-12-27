@@ -7,9 +7,9 @@ struct ChunkManagerTests {
         directory: URL,
         config: StorageConfig = MockStorageConfig(),
         metadata: VideoMetadataProvider = MockVideoMetadataProvider(),
-        legacy: URL? = nil
+        legacy: [URL] = []
     ) -> ChunkManager {
-        let manager = ChunkManager(config: config, fileSystem: fileSystem, metadataProvider: metadata, chunksDirectory: directory, legacyCacheDirectory: legacy)
+        let manager = ChunkManager(config: config, fileSystem: fileSystem, metadataProvider: metadata, chunksDirectory: directory, legacyChunkDirectories: legacy)
         // Let the initial scan finish so files a test adds afterwards are only seen through registration.
         manager.syncQueue()
         return manager
@@ -195,13 +195,50 @@ struct ChunkManagerTests {
         fileSystem.setFile(emptyChunk, attributes: [.size: Int64(0)])
         fileSystem.setFile(legacy.appendingPathComponent("recall_debug.log"), attributes: [.size: Int64(10)])
 
-        let manager = makeManager(fileSystem: fileSystem, directory: tempDir, legacy: legacy)
+        let manager = makeManager(fileSystem: fileSystem, directory: tempDir, legacy: [legacy.appendingPathComponent("chunks")])
         manager.syncQueue()
 
         let migrated = tempDir.appendingPathComponent(legacyChunk.lastPathComponent)
         try check(manager.chunks.map(\.url) == [migrated], "Expected the legacy chunk to be migrated, got \(manager.chunks.map(\.url.lastPathComponent))")
         try check(fileSystem.removedURLs.contains(emptyChunk), "Empty legacy chunk should be deleted")
         try check(fileSystem.removedURLs.contains(legacy.appendingPathComponent("recall_debug.log")), "Legacy log should be deleted")
+    }
+
+    static func testChunksFromLibraryCachesAreMigrated() throws {
+        // 1.1 kept chunks in ~/Library/Caches/<bundle id>/chunks.noindex next to its lock file.
+        let fileSystem = MockFileSystem()
+        let oldBase = URL(fileURLWithPath: "/tmp/recall_lib_\(UUID().uuidString)/com.recall.app")
+        let oldChunks = oldBase.appendingPathComponent("chunks.noindex")
+        let newChunks = URL(fileURLWithPath: "/tmp/recall_xdg_\(UUID().uuidString)/recall/chunks.noindex")
+        let chunk = oldChunks.appendingPathComponent("chunk_2026-11-03T14-30-00-000Z.mp4")
+        fileSystem.setFile(chunk, attributes: [.size: Int64(1000)])
+        fileSystem.setFile(oldChunks.appendingPathComponent("manifest.json"), attributes: [.size: Int64(50)])
+        fileSystem.setFile(oldBase.appendingPathComponent(".instance.lock"), attributes: [.size: Int64(0)])
+
+        let manager = makeManager(fileSystem: fileSystem, directory: newChunks, legacy: [oldChunks])
+
+        let migrated = newChunks.appendingPathComponent(chunk.lastPathComponent)
+        try check(manager.chunks.map(\.url) == [migrated], "Expected the 1.1 chunk to be migrated, got \(manager.chunks.map(\.url.lastPathComponent))")
+        try check(fileSystem.removedURLs.contains(oldChunks.appendingPathComponent("manifest.json")), "The old manifest should be deleted")
+        try check(fileSystem.removedURLs.contains(oldBase.appendingPathComponent(".instance.lock")), "The old lock file should be deleted")
+        try check(fileSystem.removedURLs.contains { $0.path == oldBase.path }, "The emptied old directory should be deleted")
+    }
+
+    static func testMigrationKeepsLockFileInSharedBase() throws {
+        // 1.0 kept chunks in <XDG cache>/recall/chunks, the same base the current chunks.noindex uses.
+        let fileSystem = MockFileSystem()
+        let base = URL(fileURLWithPath: "/tmp/recall_shared_\(UUID().uuidString)/recall")
+        let lock = base.appendingPathComponent(".instance.lock")
+        let chunk = base.appendingPathComponent("chunks/chunk_2026-10-03_14-30-00-000.mp4")
+        fileSystem.setFile(chunk, attributes: [.size: Int64(1000)])
+        fileSystem.setFile(lock, attributes: [.size: Int64(0)])
+
+        let newChunks = base.appendingPathComponent("chunks.noindex")
+        let manager = makeManager(fileSystem: fileSystem, directory: newChunks, legacy: [base.appendingPathComponent("chunks")])
+
+        try check(manager.chunks.map(\.url) == [newChunks.appendingPathComponent(chunk.lastPathComponent)], "Expected the 1.0 chunk to be migrated")
+        try check(!fileSystem.removedURLs.contains(lock), "The live lock file must not be deleted")
+        try check(!fileSystem.removedURLs.contains { $0.path == base.path }, "The current base directory must not be deleted")
     }
 
     static func testSortOrder() throws {
